@@ -1,0 +1,288 @@
+// Prisma schema for the backend
+
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["cactus"]
+}
+
+enum ShipmentStatus {
+  CREATED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  EXCEPTION
+  CANCELLED
+
+  @@schema("cactus")
+}
+
+enum ServiceLevel {
+  EXPRESS
+  STANDARD
+  INTERNATIONAL
+
+  @@schema("cactus")
+}
+
+enum TransportMode {
+  LAND
+  AIR
+  SEA
+
+  @@schema("cactus")
+}
+
+enum DriverStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+
+  @@schema("cactus")
+}
+
+enum PickupStatus {
+  REQUESTED
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+
+  @@schema("cactus")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  VOID
+
+  @@schema("cactus")
+}
+
+model Role {
+  id          String  @id @default(cuid()) @db.Text
+  name        String  @unique
+  description String?
+  users       User[]
+  rolePermissions RolePermission[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Permission {
+  id          String  @id @default(cuid()) @db.Text
+  key         String  @unique
+  description String?
+  rolePermissions RolePermission[]
+
+  @@schema("cactus")
+}
+
+model RolePermission {
+  roleId       String @db.Text
+  permissionId String @db.Text
+  role         Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@schema("cactus")
+}
+
+model User {
+  id           String  @id @default(cuid()) @db.Text
+  username     String  @unique
+  email        String? @unique
+  passwordHash String
+  roleId       String?
+  role         Role?   @relation(fields: [roleId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Customer {
+  id        String  @id @default(cuid()) @db.Text
+  name      String
+  email     String?
+  phone     String?
+  shipments Shipment[]
+  pickupRequests PickupRequest[]
+  invoices  Invoice[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Address {
+  id         String  @id @default(cuid()) @db.Text
+  name       String?
+  phone      String?
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  postalCode String?
+  country    String
+  shipmentsFrom Shipment[] @relation("SenderAddress")
+  shipmentsTo   Shipment[] @relation("ReceiverAddress")
+  pickupRequests PickupRequest[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Hub {
+  id        String  @id @default(cuid()) @db.Text
+  name      String
+  city      String
+  state     String?
+  country   String
+  drivers   Driver[]
+  shipments Shipment[] @relation("CurrentHub")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Driver {
+  id        String  @id @default(cuid()) @db.Text
+  name      String
+  phone     String?
+  status    DriverStatus @default(AVAILABLE)
+  hubId     String?
+  hub       Hub? @relation(fields: [hubId], references: [id])
+  shipments Shipment[] @relation("AssignedDriver")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Shipment {
+  id               String  @id @default(cuid()) @db.Text
+  trackingNumber   String  @unique
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id])
+  senderAddressId  String
+  receiverAddressId String
+  senderAddress    Address @relation("SenderAddress", fields: [senderAddressId], references: [id])
+  receiverAddress  Address @relation("ReceiverAddress", fields: [receiverAddressId], references: [id])
+  service          ServiceLevel @default(STANDARD)
+  transportMode    TransportMode @default(LAND)
+  status           ShipmentStatus @default(CREATED)
+  currentHubId     String?
+  currentHub       Hub? @relation("CurrentHub", fields: [currentHubId], references: [id])
+  assignedDriverId String?
+  assignedDriver   Driver? @relation("AssignedDriver", fields: [assignedDriverId], references: [id])
+  estimatedDeliveryAt DateTime?
+  packages         Package[]
+  trackingEvents   TrackingEvent[]
+  proof            ProofOfDelivery?
+  documents        ShipmentDocument[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Package {
+  id         String  @id @default(cuid()) @db.Text
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  weightKg   Decimal? @map("weight_kg") @db.Decimal(10, 2)
+  lengthCm   Decimal? @map("length_cm") @db.Decimal(10, 2)
+  widthCm    Decimal? @map("width_cm") @db.Decimal(10, 2)
+  heightCm   Decimal? @map("height_cm") @db.Decimal(10, 2)
+  description String?
+
+  @@schema("cactus")
+}
+
+model TrackingEvent {
+  id         String  @id @default(cuid()) @db.Text
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status     ShipmentStatus
+  location   String
+  notes      String?
+  eventTime  DateTime @default(now())
+
+  @@schema("cactus")
+}
+
+model ProofOfDelivery {
+  id           String  @id @default(cuid()) @db.Text
+  shipmentId   String  @unique
+  shipment     Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  deliveredAt  DateTime
+  signatureName String?
+  photoUrl     String?
+
+  @@schema("cactus")
+}
+
+model PickupRequest {
+  id         String  @id @default(cuid()) @db.Text
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  addressId  String
+  address    Address @relation(fields: [addressId], references: [id])
+  status     PickupStatus @default(REQUESTED)
+  windowStart DateTime?
+  windowEnd  DateTime?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model Invoice {
+  id         String  @id @default(cuid()) @db.Text
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  status     InvoiceStatus @default(DRAFT)
+  total      Decimal @db.Decimal(12, 2) @default(0)
+  issuedAt   DateTime?
+  dueAt      DateTime?
+  items      InvoiceItem[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@schema("cactus")
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid()) @db.Text
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int @default(1)
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+  lineTotal   Decimal @map("line_total") @db.Decimal(12, 2)
+
+  @@schema("cactus")
+}
+
+model ShipmentDocument {
+  id         String  @id @default(cuid()) @db.Text
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  type       String
+  url        String
+  createdAt  DateTime @default(now())
+
+  @@schema("cactus")
+}
